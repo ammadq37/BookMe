@@ -1,0 +1,6 @@
+{
+  "name": "Folio",
+  "description": "A modern Windows 11 Fluent Design document reader for EPUB, PDF, Markdown, plain text, and source code files — with dark mode support and a downloadable native Rust source project.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

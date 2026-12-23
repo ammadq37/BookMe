@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BookMe — Windows 11 Document Reader</title>
+    <meta
+      name="description"
+      content="BookMe is a modern Windows 11 Fluent Design reader for EPUB, PDF, Markdown, high-resolution images, plain text, and source code — with dark mode, live dictionary lookup, and a downloadable native Rust project."
+    />
+    <meta property="og:title" content="BookMe — Windows 11 Document Reader" />
+    <meta
+      property="og:description"
+      content="BookMe is a modern Windows 11 Fluent Design reader for EPUB, PDF, Markdown, high-resolution images, plain text, and source code — with dark mode, live dictionary lookup, and a downloadable native Rust project."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        var savedTheme = localStorage.getItem('folio-theme');
+        if (savedTheme === 'light') {
+          document.documentElement.classList.remove('dark');
+        } else if (savedTheme === 'dark' || !savedTheme) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="antialiased selection:bg-[#0067C0]/25 selection:text-inherit dark:selection:bg-[#60CDFF]/30">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
