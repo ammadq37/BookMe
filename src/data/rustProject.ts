@@ -64,6 +64,12 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[package.metadata.wix]
+upgrade-guid = "7B5E8B3D-9C41-4F2A-A39D-6E12C45B8901"
+path-guid = "2C8F1A9E-4B32-4E81-9F10-5D73B26C4410"
+license = false
+eula = false
 `,
   },
   {
@@ -113,15 +119,28 @@ A fast, modern Windows 11 document and picture reader built in Rust using \`efra
 - Optional for native PDF page rasterization: download \`pdfium.dll\` from [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) and place it next to \`bookme.exe\`.
 - Optional for Google Gemini dictionary lookups: set the \`GEMINI_API_KEY\` environment variable.
 
-## Build & Run
+## Build Executable & Windows Installer
+
+### Option 1: One-command local build on Windows 11
+
+Extract this zip and run PowerShell inside the folder:
 
 \`\`\`powershell
-# Standard build (EPUB, Markdown, High-Res Images, Source Code, Plain Text, CSV, JSON, Dictionary)
-cargo run --release
+# Build release executable (target/release/bookme.exe) + installer
+powershell -ExecutionPolicy Bypass -File .\\scripts\\build-windows.ps1
 
-# Enable full PDFium rendering
-cargo run --release --features pdfium
+# Optional: include PDFium native PDF rasterization
+powershell -ExecutionPolicy Bypass -File .\\scripts\\build-windows.ps1 -WithPdfium
 \`\`\`
+
+The script builds \`dist/bookme.exe\` and automatically compiles an installer if any of these Windows tools are installed:
+- **Inno Setup 6** (\`ISCC.exe\`) → \`dist/BookMe-Setup-0.1.0-x64.exe\` using \`installer/bookme.iss\`
+- **NSIS 3** (\`makensis.exe\`) → \`dist/BookMe-NSIS-Setup-0.1.0-x64.exe\` using \`installer/bookme.nsi\`
+- **WiX Toolset** (\`cargo wix\`) → \`target/wix/bookme-0.1.0-x86_64.msi\` using \`wix/main.wxs\`
+
+### Option 2: Automated cloud build (no local Rust install required)
+
+Push this extracted folder to a GitHub repository and run the included workflow **Build Windows Release** (\`.github/workflows/release-windows.yml\`) from the **Actions** tab (or push a \`v*\` tag). It compiles \`bookme.exe\`, builds \`BookMe-Setup-0.1.0-x64.exe\`, and attaches both as downloadable artifacts.
 
 ## Highlights
 
@@ -1109,6 +1128,297 @@ pub fn render(ui: &mut egui::Ui, app: &mut BookMeApp, tokens: ThemeTokens) {
         }
     });
 }
+`,
+  },
+  {
+    path: 'scripts/build-windows.ps1',
+    language: 'bash',
+    description: 'One-command PowerShell script to compile bookme.exe and package a Windows installer.',
+    content: `param(
+    [switch]$WithPdfium,
+    [string]$Version = "0.1.0"
+)
+
+$ErrorActionPreference = "Stop"
+
+Write-Host "BookMe Windows build ($Version)" -ForegroundColor Cyan
+
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    throw "Rust toolchain (cargo) not found. Install from https://rustup.rs/ and restart PowerShell."
+}
+
+$features = @()
+if ($WithPdfium) {
+    $features += "--features"
+    $features += "pdfium"
+}
+
+Write-Host "Compiling release executable..." -ForegroundColor Gray
+& cargo build --release --locked @features
+if ($LASTEXITCODE -ne 0) {
+    & cargo build --release @features
+    if ($LASTEXITCODE -ne 0) { throw "cargo build failed." }
+}
+
+$distDir = Join-Path $PSScriptRoot "..\\dist"
+New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+
+$exeSrc = Join-Path $PSScriptRoot "..\\target\\release\\bookme.exe"
+$exeDst = Join-Path $distDir "bookme.exe"
+Copy-Item -Force $exeSrc $exeDst
+
+$pdfiumSrc = Join-Path $PSScriptRoot "..\\pdfium.dll"
+if (Test-Path $pdfiumSrc) {
+    Copy-Item -Force $pdfiumSrc (Join-Path $distDir "pdfium.dll")
+    Write-Host "Included pdfium.dll in dist/" -ForegroundColor Gray
+}
+
+# Create portable zip archive
+$portableZip = Join-Path $distDir "BookMe-portable-$Version-x64.zip"
+if (Test-Path $portableZip) { Remove-Item -Force $portableZip }
+Compress-Archive -Path (Join-Path $distDir "bookme.exe") -DestinationPath $portableZip
+Write-Host "Created portable package: $portableZip" -ForegroundColor Green
+
+# Build Inno Setup installer if ISCC.exe is installed
+$iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+if (-not $iscc) {
+    $defaultIscc = "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"
+    if (Test-Path $defaultIscc) { $iscc = $defaultIscc }
+}
+if ($iscc) {
+    Write-Host "Building Inno Setup installer..." -ForegroundColor Gray
+    & $iscc "/DMyAppVersion=$Version" (Join-Path $PSScriptRoot "..\\installer\\bookme.iss")
+    Write-Host "Inno Setup installer written to dist/" -ForegroundColor Green
+    exit 0
+}
+
+# Fallback: Build NSIS installer if makensis.exe is installed
+$nsis = Get-Command makensis.exe -ErrorAction SilentlyContinue
+if ($nsis) {
+    Write-Host "Building NSIS installer..." -ForegroundColor Gray
+    & $nsis "/DVERSION=$Version" (Join-Path $PSScriptRoot "..\\installer\\bookme.nsi")
+    Write-Host "NSIS installer written to dist/" -ForegroundColor Green
+    exit 0
+}
+
+# Fallback: Build WiX MSI if cargo-wix is installed
+if (Get-Command cargo-wix -ErrorAction SilentlyContinue) {
+    Write-Host "Building WiX MSI installer..." -ForegroundColor Gray
+    & cargo wix --nocapture
+    Write-Host "WiX MSI written to target/wix/" -ForegroundColor Green
+    exit 0
+}
+
+Write-Host "Built dist/bookme.exe and portable zip. Install Inno Setup 6 or NSIS to produce Setup.exe." -ForegroundColor Yellow
+`,
+  },
+  {
+    path: 'installer/bookme.iss',
+    language: 'toml',
+    description: 'Inno Setup 6 script producing BookMe-Setup-0.1.0-x64.exe with file associations and uninstaller.',
+    content: `#define MyAppName "BookMe"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.1.0"
+#endif
+#define MyAppPublisher "BookMe"
+#define MyAppExeName "bookme.exe"
+
+[Setup]
+AppId={{7B5E8B3D-9C41-4F2A-A39D-6E12C45B8901}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+DefaultDirName={autopf}\\{#MyAppName}
+DefaultGroupName={#MyAppName}
+AllowNoIcons=yes
+OutputDir=..\\dist
+OutputBaseFilename=BookMe-Setup-{#MyAppVersion}-x64
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequiredOverridesAllowed=dialog
+UninstallDisplayIcon={app}\\{#MyAppExeName}
+ChangesAssociations=yes
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "associate"; Description: "Register BookMe for EPUB, PDF, and Markdown files"; GroupDescription: "File associations"
+
+[Files]
+Source: "..\\dist\\bookme.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\\dist\\pdfium.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\\README.md"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\\{#MyAppName}"; Filename: "{app}\\{#MyAppExeName}"
+Name: "{group}\\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\\{#MyAppName}"; Filename: "{app}\\{#MyAppExeName}"; Tasks: desktopicon
+
+[Registry]
+Root: HKA; Subkey: "Software\\Classes\\.epub\\OpenWithProgids"; ValueType: string; ValueName: "BookMe.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associate
+Root: HKA; Subkey: "Software\\Classes\\.pdf\\OpenWithProgids"; ValueType: string; ValueName: "BookMe.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associate
+Root: HKA; Subkey: "Software\\Classes\\.md\\OpenWithProgids"; ValueType: string; ValueName: "BookMe.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associate
+Root: HKA; Subkey: "Software\\Classes\\BookMe.Document"; ValueType: string; ValueName: ""; ValueData: "BookMe Document"; Flags: uninsdeletekey; Tasks: associate
+Root: HKA; Subkey: "Software\\Classes\\BookMe.Document\\shell\\open\\command"; ValueType: string; ValueName: ""; ValueData: """{app}\\{#MyAppExeName}"" ""%1"""; Tasks: associate
+
+[Run]
+Filename: "{app}\\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+`,
+  },
+  {
+    path: 'installer/bookme.nsi',
+    language: 'bash',
+    description: 'NSIS 3 Modern UI installer script producing BookMe-NSIS-Setup-0.1.0-x64.exe.',
+    content: `!include "MUI2.nsh"
+
+!ifndef VERSION
+  !define VERSION "0.1.0"
+!endif
+
+Name "BookMe \${VERSION}"
+OutFile "..\\dist\\BookMe-NSIS-Setup-\${VERSION}-x64.exe"
+InstallDir "$LOCALAPPDATA\\Programs\\BookMe"
+InstallDirRegKey HKCU "Software\\BookMe" "InstallDir"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+
+!define MUI_ABORTWARNING
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\\bookme.exe"
+!insertmacro MUI_PAGE_FINISH
+
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+Section "BookMe" SecMain
+  SetOutPath "$INSTDIR"
+  File "..\\dist\\bookme.exe"
+  File /nonfatal "..\\dist\\pdfium.dll"
+  File "..\\README.md"
+
+  WriteRegStr HKCU "Software\\BookMe" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BookMe" "DisplayName" "BookMe"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BookMe" "DisplayVersion" "\${VERSION}"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BookMe" "UninstallString" '"$INSTDIR\\uninstall.exe"'
+  WriteUninstaller "$INSTDIR\\uninstall.exe"
+
+  CreateDirectory "$SMPROGRAMS\\BookMe"
+  CreateShortcut "$SMPROGRAMS\\BookMe\\BookMe.lnk" "$INSTDIR\\bookme.exe"
+  CreateShortcut "$DESKTOP\\BookMe.lnk" "$INSTDIR\\bookme.exe"
+SectionEnd
+
+Section "Uninstall"
+  Delete "$INSTDIR\\bookme.exe"
+  Delete "$INSTDIR\\pdfium.dll"
+  Delete "$INSTDIR\\README.md"
+  Delete "$INSTDIR\\uninstall.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\\BookMe\\BookMe.lnk"
+  RMDir "$SMPROGRAMS\\BookMe"
+  Delete "$DESKTOP\\BookMe.lnk"
+  DeleteRegKey HKCU "Software\\BookMe"
+  DeleteRegKey HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BookMe"
+SectionEnd
+`,
+  },
+  {
+    path: 'wix/main.wxs',
+    language: 'xml',
+    description: 'WiX Toolset v3/cargo-wix definition for producing a Windows MSI package.',
+    content: `<?xml version='1.0' encoding='windows-1252'?>
+<Wix xmlns='http://schemas.microsoft.com/wix/2006/wi'>
+  <Product
+    Id='*'
+    Name='BookMe'
+    UpgradeCode='7B5E8B3D-9C41-4F2A-A39D-6E12C45B8901'
+    Manufacturer='BookMe'
+    Language='1033'
+    Codepage='1252'
+    Version='0.1.0'>
+
+    <Package InstallerVersion='450' Compressed='yes' InstallScope='perMachine' Platform='x64'/>
+    <MajorUpgrade DowngradeErrorMessage='A newer version of BookMe is already installed.'/>
+    <MediaTemplate EmbedCab='yes'/>
+
+    <Feature Id='MainApplication' Title='BookMe' Level='1'>
+      <ComponentRef Id='BookMeExecutable'/>
+      <ComponentRef Id='StartMenuShortcut'/>
+    </Feature>
+
+    <Directory Id='TARGETDIR' Name='SourceDir'>
+      <Directory Id='ProgramFiles64Folder'>
+        <Directory Id='INSTALLFOLDER' Name='BookMe'>
+          <Component Id='BookMeExecutable' Guid='2C8F1A9E-4B32-4E81-9F10-5D73B26C4410'>
+            <File Id='BookMeExe' Source='target\\release\\bookme.exe' KeyPath='yes'/>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id='ProgramMenuFolder'>
+        <Directory Id='ApplicationProgramsFolder' Name='BookMe'>
+          <Component Id='StartMenuShortcut' Guid='9A41D3C2-58B7-4A10-B4E9-1F6C2A7D3802'>
+            <Shortcut
+              Id='BookMeStartShortcut'
+              Name='BookMe'
+              Description='Windows 11 document and picture reader'
+              Target='[#BookMeExe]'
+              WorkingDirectory='INSTALLFOLDER'/>
+            <RemoveFolder Id='CleanUpShortCut' Directory='ApplicationProgramsFolder' On='uninstall'/>
+            <RegistryValue Root='HKCU' Key='Software\\BookMe' Name='installed' Type='integer' Value='1' KeyPath='yes'/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+  </Product>
+</Wix>
+`,
+  },
+  {
+    path: '.github/workflows/release-windows.yml',
+    language: 'yaml',
+    description: 'GitHub Actions workflow that compiles bookme.exe and BookMe-Setup.exe automatically in the cloud.',
+    content: `name: Build Windows Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Compile bookme.exe and installer
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\\scripts\\build-windows.ps1
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BookMe-Windows-x64
+          path: |
+            dist/bookme.exe
+            dist/BookMe-Setup-*.exe
+            dist/BookMe-portable-*.zip
 `,
   },
 ];

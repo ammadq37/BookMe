@@ -52,7 +52,7 @@ export function RustProjectView() {
             BookMe Native Rust Project (Windows 11)
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            {RUST_PROJECT_FILES.length} source files · eframe / egui · Windows 11 Mica · EPUB, PDFium, High-Res Images, Wiktionary & Google dictionary
+            {RUST_PROJECT_FILES.length} files · Rust source, PowerShell build script, Inno Setup / NSIS / WiX installers & GitHub Actions Windows workflow
           </p>
         </div>
 
