@@ -1,0 +1,21 @@
+[package]
+name = "bookme-reader"
+version = "0.1.0"
+edition = "2021"
+description = "A modern EPUB and PDF reader desktop app"
+license = "MIT"
+
+[dependencies]
+iced = { version = "0.13", features = ["image"] }
+epub = "2"
+pdfium-render = "0.8"
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+anyhow = "1"
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[profile.release]
+lto = true
+opt-level = 3
