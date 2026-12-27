@@ -1,0 +1,48 @@
+name: rust-reader-windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "rust-reader/**"
+      - ".github/workflows/rust-reader-windows.yml"
+
+jobs:
+  build:
+    name: Build Windows executable
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust-reader
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Check and test
+        run: |
+          cargo clippy --all-targets
+          cargo test
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Fetch PDFium
+        shell: pwsh
+        run: scripts/fetch_pdfium.ps1
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $staging = "dist"
+          New-Item -ItemType Directory -Force $staging | Out-Null
+          Copy-Item "target/release/bookme-reader.exe" $staging
+          Copy-Item "target/release/pdfium.dll" $staging
+          Compress-Archive -Path "$staging/*" -DestinationPath "bookme-reader-windows.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bookme-reader-windows
+          path: rust-reader/bookme-reader-windows.zip
