@@ -8,17 +8,18 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $crateDir = Join-Path $repoRoot "rust-reader"
 $exeDir = Join-Path $crateDir "target\release"
 
-$zipPath = Join-Path $env:TEMP "pdfium-windows-x64.zip"
-$extractDir = Join-Path $env:TEMP "pdfium-windows-x64"
-$url = "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-windows-x64.zip"
+$tgzPath = Join-Path $env:TEMP "pdfium-win-x64.tgz"
+$extractDir = Join-Path $env:TEMP "pdfium-win-x64"
+$url = "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-win-x64.tgz"
 
 Write-Host "Downloading PDFium from $url"
-Invoke-WebRequest -Uri $url -OutFile $zipPath
+Invoke-WebRequest -Uri $url -OutFile $tgzPath
 
 Write-Host "Extracting to $extractDir"
 if (Test-Path $extractDir) { Remove-Item $extractDir -Recurse -Force }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extractDir)
+New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+tar -xzf $tgzPath -C $extractDir
+if ($LASTEXITCODE -ne 0) { throw "tar extraction failed" }
 
 $dll = Join-Path $extractDir "bin\pdfium.dll"
 if (-not (Test-Path $dll)) { throw "pdfium.dll not found in the downloaded archive" }
